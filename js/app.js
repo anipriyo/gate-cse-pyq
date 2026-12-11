@@ -5,6 +5,7 @@ import {
 import { renderExamInstructions, resumeExamIfAny } from "./exam.js";
 import { aiStatus, aiAvailable, openTutor, closeTutor, viewAsk } from "./ai.js";
 import { viewSyllabus } from "./syllabus.js";
+import { mountTheory, showTheoryModal } from "./theory.js";
 
 const app = $("#app");
 let DB;
@@ -44,7 +45,7 @@ const routes = {
   "mock-start": (id) => renderExamInstructions(app, DB, id),
   exam: () => resumeExamIfAny(app, DB) || (location.hash = "#/mock"),
   history: viewHistory,
-  syllabus: () => viewSyllabus(app, DB),
+  syllabus: () => viewSyllabus(app, DB, { openTheory: (k) => showTheoryModal(k, modal) }),
   ask: (id) => { if (!aiAvailable()) { location.hash = "#/"; return; } setCleanup(viewAsk(app, id)); },
 };
 
@@ -424,8 +425,10 @@ function viewSession() {
           ? (locked ? "" : `<button class="btn btn-ghost" id="skipBtn">Skip &amp; show solution</button><button class="btn btn-primary" id="checkBtn">Submit</button>`)
           : `<button class="btn btn-ghost" id="clearBtn">Clear</button>`}
         <button class="btn ${locked || s.mode === "end" ? "btn-primary" : ""}" id="nextBtn">${s.idx === s.qids.length - 1 ? "Finish" : "Next →"}</button>
-      </div>`;
+      </div>
+      <div id="theoryBox"></div>`;
     renderMath(card);
+    mountTheory($("#theoryBox", card), q, { revealed: locked });
     renderPalette();
 
     // inputs
@@ -594,6 +597,8 @@ export function viewResult(id) {
       <div class="yours"><span>Your answer: <b>${esc(answerText(q, r.ans))}</b></span><span>Correct: <b>${esc(correctText(q))}</b></span></div>
       <div class="solution"><span class="lbl">Solution</span>${safe(q.solution) || "<i>No written solution available.</i>"}${linksHTML(q)}
         ${aiAvailable() ? `<div class="sol-links"><button class="btn btn-sm btn-ai" data-ai="explain">✦ Explain with AI</button><button class="btn btn-sm btn-ghost" data-ai="ask">✦ Ask AI about this</button></div>` : ""}</div>`;
+    body.append(h(`<div class="theory-slot"></div>`));
+    mountTheory($(".theory-slot", body), q, { revealed: true });
     $$("[data-ai]", body).forEach((b) => (b.onclick = () => openTutor(q, r.ans, { revealed: true, action: b.dataset.ai === "explain" ? "explain" : null })));
     renderMath(body);
   }));

@@ -3,7 +3,7 @@ import { $, $$, esc, store } from "./util.js";
 
 const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0);
 
-export function viewSyllabus(app, DB) {
+export function viewSyllabus(app, DB, { openTheory } = {}) {
   const S = DB.syllabus;
   if (!S) { app.innerHTML = `<div class="wrap"><div class="card empty">Syllabus data missing. Rebuild with build_db.py.</div></div>`; return; }
   const qstats = store.get("qstats", {});
@@ -53,7 +53,7 @@ export function viewSyllabus(app, DB) {
                 <div class="syl-topics">${it.topics.length ? it.topics.map((t) => {
                   const tl = ids.get(t) || [];
                   const ts = stat(tl);
-                  return `<button class="chip syl-chip" data-practice="${esc(t)}" title="${ts.att}/${ts.n} attempted · ${ts.right} right">${esc(t.split("||")[1])} <span class="muted">${tl.length}</span></button>`;
+                  return `<button class="chip syl-chip" data-practice="${esc(t)}" title="${ts.att}/${ts.n} attempted · ${ts.right} right">${esc(t.split("||")[1])} <span class="muted">${tl.length}</span></button><button class="chip syl-theory" data-theory="${esc(t)}" title="Read the theory note for ${esc(t.split("||")[1])}">📘</button>`;
                 }).join("") : `<span class="muted small">No PYQs since 2018 on this line</span>`}
                 ${list.length > 1 && it.topics.length > 1 ? `<button class="btn btn-sm btn-ghost" data-practice-all="${esc(it.topics.join("##"))}">Practise all ${list.length}</button>` : ""}
                 ${list.length ? `<span class="syl-mini">${bar(ist)}</span>` : ""}</div></div>`;
@@ -96,5 +96,6 @@ export function viewSyllabus(app, DB) {
     location.hash = "#/practice";
   };
   $$("[data-practice]").forEach((b) => (b.onclick = () => toBuilder([b.dataset.practice])));
+  $$("[data-theory]").forEach((b) => (b.onclick = () => openTheory && openTheory(b.dataset.theory)));
   $$("[data-practice-all]").forEach((b) => (b.onclick = () => toBuilder(b.dataset.practiceAll.split("##"))));
 }
