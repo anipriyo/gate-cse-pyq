@@ -62,11 +62,14 @@ export function md(src) {
       out += "</table></div>";
       continue;
     }
-    if ((m = ln.match(/^\s*([-*•]|\d+[.)])\s+(.*)/))) {
+    if ((m = ln.match(/^(\s*)([-*•]|\d+[.)])\s+(.*)/))) {
       flushPara();
-      const tag = /\d/.test(m[1]) ? "ol" : "ul";
-      if (list !== tag) { flushList(); out += `<${tag}>`; list = tag; }
-      out += `<li>${inline(m[2])}</li>`;
+      const sub = m[1].replace(/\t/g, "  ").length >= 2 && list; // indented item inside an open list
+      if (!sub) {
+        const tag = /\d/.test(m[2]) ? "ol" : "ul";
+        if (list !== tag) { flushList(); out += `<${tag}>`; list = tag; }
+      }
+      out += `<li${sub ? ' class="li-sub"' : ""}>${inline(m[3])}</li>`;
       continue;
     }
     if ((m = ln.match(/^&gt;\s?(.*)/))) { flushPara(); flushList(); out += `<blockquote>${inline(m[1])}</blockquote>`; continue; }

@@ -9,6 +9,7 @@ Static single-page app, no build step. GitHub Pages serves the `gh-pages` branch
 | `js/app.js` | Hash router and views: home, practice builder, practice runner, results, mock list, progress. |
 | `js/exam.js` | GATE-style mock console (instructions page, timer, sections, palette, Save & Next rules, submit summary). |
 | `js/syllabus.js` | Syllabus page: official lines, linked topics with PYQ counts and accuracy, tick-as-studied (`gatepyq.syllabus.studied`), buttons that pre-fill the practice builder. |
+| `js/theory.js` | Related-theory card under each practice question and in results review (open after answering, collapsed before; open/closed remembered in `gatepyq.theory.openAfter/openBefore`), and the 📘 modal on the Syllabus page. Loads `data/theory.json`. |
 | `js/ai.js` | AI tutor (desktop app only; see `app/README.md`). |
 | `js/calc.js` | Scientific calculator with its own expression parser. |
 | `css/app.css`, `css/exam.css` | Styles. The app follows light/dark; the exam console is light-only like the real one. |
