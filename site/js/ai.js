@@ -117,9 +117,10 @@ function saveChat(c) {
 }
 export function deleteChat(id) { store.set("ai.chats", chats().filter((c) => c.id !== id)); }
 
+// ChatGPT is always the default. Qwen is used only when picked in that panel (not remembered),
+// and loads only when the user presses "Load Qwen".
+store.del("ai.provider");
 export const prefs = {
-  get provider() { return store.get("ai.provider", "qwen"); },
-  set provider(v) { store.set("ai.provider", v); },
   get think() { return store.get("ai.think", false); },
   set think(v) { store.set("ai.think", v); },
 };
@@ -128,7 +129,7 @@ export const prefs = {
 export function mountChat(root, chat, { chips = [], autoSend = null, onSaved } = {}) {
   root.innerHTML = `
     <div class="ai-bar">
-      <div class="seg ai-prov"><button data-p="qwen" title="Local Qwen3.8-27B, works offline">Qwen · offline</button><button data-p="chatgpt" title="Your ChatGPT account via Codex">ChatGPT</button></div>
+      <div class="seg ai-prov"><button data-p="chatgpt" title="Your ChatGPT account via Codex">ChatGPT</button><button data-p="qwen" title="Local Qwen3.8-27B, works offline, uses ~15 GB memory">Qwen · offline</button></div>
       <label class="ai-think" title="Deeper reasoning; slower"><input type="checkbox"> Think harder</label>
     </div>
     <div class="ai-status"></div>
@@ -139,28 +140,40 @@ export function mountChat(root, chat, { chips = [], autoSend = null, onSaved } =
       <button type="button" class="btn btn-sm ai-stop" hidden>Stop</button><button class="btn btn-primary btn-sm ai-send">Send</button></div></form>`;
   const log = $(".ai-log", root), ta = $("textarea", root), status = $(".ai-status", root);
   let ctrl = null, pollT = null;
+  let provider = "chatgpt";
 
   const paintProv = () => {
-    $$(".ai-prov button", root).forEach((b) => b.classList.toggle("on", b.dataset.p === prefs.provider));
+    $$(".ai-prov button", root).forEach((b) => b.classList.toggle("on", b.dataset.p === provider));
     $(".ai-think input", root).checked = prefs.think;
     refreshStatus();
   };
   async function refreshStatus() {
     clearTimeout(pollT);
     const st = await aiStatus(true);
-    if (prefs.provider === "qwen") {
+    if (provider === "qwen") {
       if (!st.qwen?.available) status.innerHTML = `<span class="bad">Qwen setup not found on this Mac.</span>`;
       else if (st.qwen.healthy) status.innerHTML = `<span class="ok">●</span> ${esc(st.qwen.model || "Qwen")} is loaded · offline · ~10 words/s${st.qwen.ours ? ` · unloads after ${st.qwen.idle_min} min unused or when you close the app` : ""}`;
       else if (st.qwen.starting) { status.innerHTML = `<span class="warn">●</span> Loading Qwen into memory… (about 30 s)`; pollT = setTimeout(refreshStatus, 2000); }
-      else status.innerHTML = `<span class="muted">●</span> Qwen is not in memory. It loads when you ask something (~30 s). <button class="btn btn-sm" id="qStart">Load now</button>${st.qwen.error ? ` <span class="bad">${esc(st.qwen.error)}</span>` : ""}`;
-      $("#qStart", status)?.addEventListener("click", async () => { await fetch("api/qwen/start", { method: "POST" }); refreshStatus(); });
+      else {
+        const low = st.qwen.free_gb != null && st.qwen.free_gb < st.qwen.need_gb;
+        status.innerHTML = `<span class="muted">●</span> Qwen isn't loaded. It needs about ${Math.round(st.qwen.need_gb)} GB of memory${st.qwen.free_gb != null ? ` (about ${Math.round(st.qwen.free_gb)} GB free now)` : ""}.
+          ${low ? `<span class="bad">Not enough free memory: close some apps first, or use ChatGPT.</span> <button class="btn btn-sm btn-ghost" id="qStart" data-force="1">Load anyway</button>` : `<button class="btn btn-sm" id="qStart">Load Qwen</button>`}
+          ${st.qwen.error ? ` <span class="bad">${esc(st.qwen.error)}</span>` : ""}<span id="qMsg" class="bad"></span>`;
+      }
+      $("#qStart", status)?.addEventListener("click", async (e) => {
+        const force = !!e.target.dataset.force;
+        if (force && !confirm("Loading Qwen with little free memory can freeze or crash apps. Load anyway?")) return;
+        const r = await (await fetch("api/qwen/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force }) })).json();
+        if (!r.ok) { $("#qMsg", status).textContent = " " + r.message; return; }
+        refreshStatus();
+      });
     } else {
       if (!st.chatgpt?.available) status.innerHTML = `<span class="bad">Codex CLI not found (npm i -g @openai/codex).</span>`;
       else if (!st.chatgpt.logged_in) status.innerHTML = `<span class="bad">Not signed in. Run <code>codex login</code> in Terminal → Sign in with ChatGPT.</span>`;
       else status.innerHTML = `<span class="ok">●</span> Your ChatGPT account (via Codex) · needs internet · replies arrive whole`;
     }
   }
-  $$(".ai-prov button", root).forEach((b) => (b.onclick = () => { prefs.provider = b.dataset.p; paintProv(); }));
+  $$(".ai-prov button", root).forEach((b) => (b.onclick = () => { provider = b.dataset.p; paintProv(); }));
   $(".ai-think input", root).onchange = (e) => { prefs.think = e.target.checked; };
 
   function bubble(m, i) {
@@ -189,7 +202,6 @@ export function mountChat(root, chat, { chips = [], autoSend = null, onSaved } =
   async function send(text, meta = {}) {
     text = (text ?? "").trim();
     if (!text || ctrl) return;
-    const provider = prefs.provider;
     chat.messages.push({ role: "user", content: text, hidden: !!meta.hidden, label: meta.label });
     const am = { role: "assistant", content: "", reasoning: "", provider };
     chat.messages.push(am);

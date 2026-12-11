@@ -17,6 +17,8 @@ import base64
 import json
 import mimetypes
 import os
+import re
+import signal
 import shutil
 import subprocess
 import sys
@@ -44,20 +46,14 @@ TUTOR_SYSTEM = (
 )
 
 
-# ---------------------------------------------------------------- Qwen (local)
-def _qwen_mod():
-    """Import the Models workspace's tray module (server start logic + config), if present."""
-    tray = MODELS_ROOT / "tray"
-    if not (tray / "qwen_tray.py").exists():
-        return None
-    if str(tray) not in sys.path:
-        sys.path.insert(0, str(tray))
-    try:
-        import qwen_tray  # noqa: F401  (needs rumps, present in ~/.venvs/analysis)
-        return qwen_tray
-    except Exception as e:  # pragma: no cover
-        print("qwen_tray import failed:", e, file=sys.stderr)
-        return None
+# ---------------------------------------------------------------- Qwen (local, only on explicit request)
+# Qwen is never loaded automatically. It loads only when the user presses "Load Qwen" in the AI panel.
+# The server is started as a fully separate process (llama-server, same command, PID file and log as
+# the Models workspace's Qwen Switch), without importing its menu-bar code into this app.
+MODELS_LOG = MODELS_ROOT / "logs" / "server.log"
+MODELS_PID = MODELS_ROOT / "logs" / "server.pid"
+QWEN_IDLE_MIN = 10   # unload Qwen after this many minutes without use (only if this app loaded it)
+MEM_MARGIN_GB = 3.0  # keep this much free on top of the model files when loading
 
 
 def qwen_cfg():
@@ -80,48 +76,98 @@ def qwen_healthy():
         return False
 
 
-QWEN_IDLE_MIN = 10   # unload Qwen after this many minutes without use (only if this app loaded it)
+def qwen_cmd(cfg):
+    """Same llama-server command as ~/Documents/Models/tray/qwen_tray.py build_cmd()."""
+    models = MODELS_ROOT / "models"
+    cmd = [cfg["llama_server"], "-m", str(models / cfg["model"]),
+           "--host", cfg["host"], "--port", str(cfg["port"]),
+           "-c", str(cfg["ctx"]), "-ngl", "99", "-fa", "on", "--jinja"]
+    if cfg.get("draft_model"):
+        cmd += ["-md", str(models / cfg["draft_model"]), "-ngld", "99",
+                "--spec-type", cfg["spec_type"], "--spec-draft-n-max", str(cfg["draft_n_max"])]
+    if cfg.get("mmproj"):
+        cmd += ["--mmproj", str(models / cfg["mmproj"])]
+    return cmd + cfg.get("extra_args", [])
+
+
+def qwen_need_gb():
+    cfg = qwen_cfg()
+    total = 0
+    for k in ("model", "draft_model", "mmproj"):
+        if cfg.get(k):
+            try:
+                total += (MODELS_ROOT / "models" / cfg[k]).stat().st_size
+            except OSError:
+                pass
+    return total / 2**30 + MEM_MARGIN_GB
+
+
+def mem_available_gb():
+    """Free + inactive + purgeable + speculative memory, from vm_stat."""
+    try:
+        out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
+        page = int(re.search(r"page size of (\d+) bytes", out).group(1))
+        pages = 0
+        for key in ("Pages free", "Pages inactive", "Pages purgeable", "Pages speculative"):
+            m = re.search(rf"{key}:\s+(\d+)", out)
+            pages += int(m.group(1)) if m else 0
+        return pages * page / 2**30
+    except Exception:
+        return None
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
 
 _start_lock = threading.Lock()
 _start_state = {"starting": False, "error": None, "t0": 0}
-# Server this app loaded itself: {"tray": QwenTray-like object, "pid": int}. Only this one is ever stopped.
-_ours = {"tray": None, "pid": None}
+_ours = {"pid": None}                  # llama-server PID this app started; only this one is ever stopped
 _activity = {"last": 0.0, "task": None}
 
 
-def qwen_start():
-    """Load Qwen on demand (same command + PID file as Qwen Chat.app). Called only when a Qwen
-    request arrives or the user clicks Start; nothing loads Qwen at app launch."""
+def qwen_start(force=False):
+    """Load Qwen (user pressed Load). Returns (ok, message)."""
     with _start_lock:
-        if qwen_healthy() or _start_state["starting"]:
-            return
-        q = _qwen_mod()
-        if q is None:
-            _start_state["error"] = "Qwen setup not found in ~/Documents/Models."
-            return
-        app = q.QwenTray.__new__(q.QwenTray)
-        app.proc = None
-        app.pid = None
-        app.adopt_existing()
-        if not app.running():
-            app.start()  # writes logs/server.pid
-            _ours.update(tray=app, pid=app.pid)
+        if qwen_healthy():
+            return True, "already on"
+        if _start_state["starting"]:
+            return True, "loading"
+        cfg_file = MODELS_ROOT / "server_config.json"
+        if not cfg_file.exists():
+            return False, "Qwen setup not found in ~/Documents/Models."
+        need, avail = qwen_need_gb(), mem_available_gb()
+        if not force and avail is not None and avail < need:
+            return False, (f"Not enough free memory to load Qwen safely: it needs about {need:.0f} GB, "
+                           f"about {avail:.0f} GB is free. Close some apps (browsers, WhatsApp) and try again, "
+                           "or use ChatGPT.")
+        cfg = qwen_cfg()
+        MODELS_LOG.parent.mkdir(exist_ok=True)
+        logf = open(MODELS_LOG, "w")
+        proc = subprocess.Popen(qwen_cmd(cfg), stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                start_new_session=True, close_fds=True)
+        MODELS_PID.write_text(str(proc.pid))  # lets Qwen Switch (menu bar) see and turn it off
+        _ours["pid"] = proc.pid
         _activity["last"] = time.time()
         _start_state.update(starting=True, error=None, t0=time.time())
-        if TRAY_APP.exists():
-            subprocess.run(["open", "-g", str(TRAY_APP)])  # menu-bar switch shows it's on
 
         def watch():
             while not qwen_healthy():
-                if not app.running() and time.time() - _start_state["t0"] > 5:
-                    _start_state["error"] = "Qwen server failed to start (see ~/Documents/Models/logs/server.log)."
+                if proc.poll() is not None:
+                    _start_state["error"] = "Qwen stopped while loading (see ~/Documents/Models/logs/server.log)."
+                    _ours["pid"] = None
                     break
-                if time.time() - _start_state["t0"] > 180:
-                    _start_state["error"] = "Qwen server is taking too long to load."
+                if time.time() - _start_state["t0"] > 240:
+                    _start_state["error"] = "Qwen is taking too long to load."
                     break
                 time.sleep(1)
             _start_state["starting"] = False
         threading.Thread(target=watch, daemon=True).start()
+        return True, "loading"
 
 
 def _qwen_busy_or_used():
@@ -139,26 +185,35 @@ def _qwen_busy_or_used():
 
 
 def qwen_stop_ours(reason=""):
-    """Stop the server only if this app started it (by its own PID)."""
-    tray = _ours["tray"]
-    if tray is None:
+    """Stop the server only if this app started it (its own PID)."""
+    pid = _ours["pid"]
+    if pid is None:
         return
     try:
-        if tray.running():
-            tray.stop()  # SIGTERM to its own PID; also clears logs/server.pid
+        if pid_alive(pid):
+            os.kill(pid, signal.SIGTERM)
+            for _ in range(50):
+                if not pid_alive(pid):
+                    break
+                time.sleep(0.1)
+            else:
+                os.kill(pid, signal.SIGKILL)
             print(f"Unloaded Qwen ({reason})", file=sys.stderr)
+        if MODELS_PID.exists() and MODELS_PID.read_text().strip() == str(pid):
+            MODELS_PID.unlink(missing_ok=True)
     except Exception as e:
         print("stop failed:", e, file=sys.stderr)
-    _ours.update(tray=None, pid=None)
+    _ours["pid"] = None
 
 
 def idle_watcher():
     while True:
         time.sleep(30)
-        if _ours["tray"] is None:
+        pid = _ours["pid"]
+        if pid is None:
             continue
-        if not _ours["tray"].running():  # turned off elsewhere (menu bar)
-            _ours.update(tray=None, pid=None)
+        if not pid_alive(pid):  # turned off elsewhere (menu bar)
+            _ours["pid"] = None
             continue
         if _qwen_busy_or_used() or _start_state["starting"]:
             _activity["last"] = time.time()
@@ -258,7 +313,8 @@ class Handler(BaseHTTPRequestHandler):
                 "app": True,
                 "qwen": {"available": (MODELS_ROOT / "server_config.json").exists(), "healthy": qwen_healthy(),
                          "starting": _start_state["starting"], "error": _start_state["error"],
-                         "ours": _ours["tray"] is not None, "idle_min": QWEN_IDLE_MIN,
+                         "ours": _ours["pid"] is not None, "idle_min": QWEN_IDLE_MIN,
+                         "need_gb": round(qwen_need_gb(), 1), "free_gb": (lambda m: None if m is None else round(m, 1))(mem_available_gb()),
                          "model": qwen_cfg().get("model", "").split(".gguf")[0]},
                 "chatgpt": {"available": codex_bin() is not None, "logged_in": codex_logged_in()},
             })
@@ -267,8 +323,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
         if path == "/api/qwen/start":
-            qwen_start()
-            return self._json({"ok": True, "starting": _start_state["starting"], "error": _start_state["error"]})
+            ok, msg = qwen_start(force=bool(self._body().get("force")))
+            return self._json({"ok": ok, "message": msg, "starting": _start_state["starting"], "error": _start_state["error"]})
         if path == "/api/chat":
             return self._chat(self._body())
         if path == "/api/open-chatgpt":
@@ -322,18 +378,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _chat_qwen(self, messages, imgs, think):
         if not qwen_healthy():
-            qwen_start()  # load on demand
-            t0 = time.time()
-            while not qwen_healthy():
-                if _start_state["error"]:
-                    self._sse(t="error", text=_start_state["error"])
-                    return
-                if time.time() - t0 > 200:
-                    self._sse(t="error", text="Qwen took too long to load.")
-                    return
-                # heartbeat: also raises BrokenPipe if the user pressed Stop
-                self._sse(t="status", text=f"Loading Qwen into memory… {int(time.time() - t0)} s")
-                time.sleep(1)
+            msg = "Qwen is still loading, wait a moment and send again." if _start_state["starting"] else \
+                "Qwen isn't loaded. Press “Load Qwen” above first (it needs a lot of memory), or switch to ChatGPT."
+            self._sse(t="error", text=msg)
+            return
         _activity["last"] = time.time()
         msgs = [{"role": "system", "content": TUTOR_SYSTEM}]
         first_user = True
