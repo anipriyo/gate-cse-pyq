@@ -6,6 +6,7 @@ import { renderExamInstructions, resumeExamIfAny } from "./exam.js";
 import { aiStatus, aiAvailable, openTutor, closeTutor, viewAsk } from "./ai.js";
 import { viewSyllabus } from "./syllabus.js";
 import { mountTheory, showTheoryModal } from "./theory.js";
+import { viewFocus, mountWidget, setExamLock } from "./pomodoro.js";
 
 const app = $("#app");
 let DB;
@@ -45,6 +46,7 @@ const routes = {
   "mock-start": (id) => renderExamInstructions(app, DB, id),
   exam: () => resumeExamIfAny(app, DB) || (location.hash = "#/mock"),
   history: viewHistory,
+  focus: () => setCleanup(viewFocus(app, DB)),
   syllabus: () => viewSyllabus(app, DB, { openTheory: (k) => showTheoryModal(k, modal) }),
   ask: (id) => { if (!aiAvailable()) { location.hash = "#/"; return; } setCleanup(viewAsk(app, id)); },
 };
@@ -54,6 +56,7 @@ async function route() {
   closeTutor();
   document.body.classList.remove("exam-mode");
   const [name, arg] = location.hash.replace(/^#\/?/, "").split("/");
+  setExamLock(name === "exam" || name === "mock-start"); // no timer, no sound in mock tests
   $$(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === (name || "") || (name === "session" && a.dataset.nav === "practice")));
   const fn = routes[name] || viewHome;
   window.scrollTo(0, 0);
@@ -72,6 +75,7 @@ export function setCleanup(fn) { cleanup = fn; }
     app.innerHTML = `<div class="wrap"><div class="card">Could not load the question database. ${esc(e.message)}</div></div>`;
     return;
   }
+  mountWidget($("#topbar"));
   window.addEventListener("hashchange", route);
   route();
 })();

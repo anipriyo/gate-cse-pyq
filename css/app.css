@@ -329,3 +329,58 @@ table.tbl tr.sub-row td { font-size: 13px; color: var(--muted); padding-left: 24
 .ai-body ol > li.li-sub { counter-increment: none; }
 .ai-body table.mdt th, .ai-body table.mdt td { overflow-wrap: normal; word-break: normal; min-width: 64px; }
 .ai-body .tbl-wrap { overflow-x: auto; max-width: 100%; }
+
+/* ---------- focus / pomodoro ---------- */
+:root { --pomo-focus: #d9534f; --pomo-short: #2b8a8a; --pomo-long: #3b6fb6; }
+.pomo-widget { display: flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--surface); }
+.pomo-widget a { text-decoration: none; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; padding: 5px 10px 5px 4px; font-size: 13.5px; white-space: nowrap; }
+.pomo-w-play { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 5px 4px 5px 9px; font-size: 11px; }
+.pomo-widget.running { border-color: var(--pomo-focus); }
+.pomo-widget.running[data-mode="short"] { border-color: var(--pomo-short); }
+.pomo-widget.running[data-mode="long"] { border-color: var(--pomo-long); }
+.pomo-widget.running .pomo-w-play { color: var(--pomo-focus); }
+@media (max-width: 760px) { .topbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; } .nav { order: 3; width: 100%; overflow-x: auto; margin-left: 0; } .pomo-widget { margin-left: auto; } }
+
+.focus-wrap { display: grid; grid-template-columns: 1fr 330px; gap: 20px; align-items: start; }
+.focus-main { display: grid; gap: 20px; }
+.focus-side { display: grid; gap: 16px; }
+@media (max-width: 900px) { .focus-wrap { grid-template-columns: 1fr; } }
+.pomo-card { text-align: center; padding: 26px 20px; color: #fff; border: 0; transition: background .4s; background: var(--pomo-focus); }
+.pomo-card[data-mode="short"] { background: var(--pomo-short); }
+.pomo-card[data-mode="long"] { background: var(--pomo-long); }
+.pomo-card .kbd, .pomo-card .kbd kbd { color: rgba(255,255,255,.85); }
+.pomo-card .kbd kbd { background: rgba(255,255,255,.15); border-color: rgba(255,255,255,.35); }
+.pomo-tabs { display: inline-flex; gap: 4px; background: rgba(0,0,0,.12); padding: 4px; border-radius: 10px; flex-wrap: wrap; justify-content: center; }
+.pomo-tabs button { border: 0; background: none; color: #fff; font: inherit; font-weight: 600; padding: 6px 14px; border-radius: 7px; cursor: pointer; opacity: .85; }
+.pomo-tabs button.on { background: rgba(0,0,0,.22); opacity: 1; }
+.pomo-time { font-size: clamp(64px, 16vw, 112px); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.1; margin: 14px 0 10px; }
+.pomo-bar { height: 4px; background: rgba(255,255,255,.25); border-radius: 2px; overflow: hidden; margin: 0 auto 20px; max-width: 420px; }
+.pomo-bar i { display: block; height: 100%; background: #fff; transition: width .5s linear; }
+.pomo-start { background: #fff; color: var(--pomo-focus); border: 0; min-width: 170px; font-size: 20px; text-transform: uppercase; letter-spacing: .06em; box-shadow: 0 5px 0 rgba(0,0,0,.18); }
+.pomo-card[data-mode="short"] .pomo-start { color: var(--pomo-short); }
+.pomo-card[data-mode="long"] .pomo-start { color: var(--pomo-long); }
+.pomo-start:hover { background: #f4f4f4; }
+.pomo-start:active { transform: translateY(4px); box-shadow: none; }
+.pomo-card .btn-ghost { color: #fff; border-color: rgba(255,255,255,.4); }
+.pomo-card .btn-ghost:hover { background: rgba(255,255,255,.12); }
+.pomo-msg { margin-top: 18px; font-size: 16px; opacity: .95; }
+.pomo-msg #pomoRound { opacity: .7; }
+.pomo-now { margin-top: 6px; font-size: 14px; }
+.pomo-now .muted { color: rgba(255,255,255,.75); }
+.pomo-task { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-left: 4px solid transparent; border-radius: 9px; margin-bottom: 8px; cursor: pointer; background: var(--surface); }
+.pomo-task.active { border-left-color: var(--pomo-focus); background: var(--surface-2); }
+.pomo-task.done .t-title { text-decoration: line-through; color: var(--muted); }
+.pomo-task .t-main { flex: 1; min-width: 0; }
+.pomo-task .t-title { font-weight: 600; overflow-wrap: anywhere; }
+.pomo-task .t-count { font-variant-numeric: tabular-nums; font-weight: 700; }
+.pomo-add { display: grid; grid-template-columns: 1fr 70px auto; gap: 8px; margin-top: 6px; }
+.pomo-summary { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 14px; color: var(--muted); }
+.pomo-summary:empty { display: none; }
+.pomo-chart { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 110px; align-items: end; }
+.pc-col { display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; gap: 4px; font-size: 11px; color: var(--muted); }
+.pc-bar { width: 70%; background: var(--pomo-focus); border-radius: 4px 4px 0 0; min-height: 2px; }
+input[type=range] { width: 100%; accent-color: var(--pomo-focus); }
+.pomo-toast { background: #2b2b2b; color: #fff; }
+.focus-side label.row { flex-wrap: nowrap; align-items: flex-start; margin-bottom: 6px; }
+.focus-side label.row input { margin-top: 3px; }
+.nav a { white-space: nowrap; }
