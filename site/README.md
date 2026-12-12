@@ -10,6 +10,8 @@ Static single-page app, no build step. GitHub Pages serves the `gh-pages` branch
 | `js/exam.js` | GATE-style mock console (instructions page, timer, sections, palette, Save & Next rules, submit summary). |
 | `js/syllabus.js` | Syllabus page: official lines, linked topics with PYQ counts and accuracy, tick-as-studied (`gatepyq.syllabus.studied`), buttons that pre-fill the practice builder. |
 | `js/theory.js` | Related-theory card under each practice question and in results review (open after answering, collapsed before; open/closed remembered in `gatepyq.theory.openAfter/openBefore`), and the 📘 modal on the Syllabus page. Loads `data/theory.json`. |
+| `js/pomodoro.js` | Focus page (`#/focus`): Pomodoro timer (focus / short / long break, long-break interval, auto-start options, skip/reset, Space key), day planner (tasks with estimated pomodoros, "plan a syllabus topic" that links into practice, finish-time estimate, day navigation), 7-day focus report, and the 🍅 timer in the top bar. State keys `gatepyq.pomo.*`. `setExamLock()` pauses the timer and silences sound on `#/mock-start` and `#/exam`. |
+| `js/sounds.js` | Web Audio synthesis of focus sounds (ticking, white/pink/brown noise, rain, waves, fan hum) and alarms (bell, chime, digital, kitchen). No audio files. |
 | `js/ai.js` | AI tutor (desktop app only; see `app/README.md`). |
 | `js/calc.js` | Scientific calculator with its own expression parser. |
 | `css/app.css`, `css/exam.css` | Styles. The app follows light/dark; the exam console is light-only like the real one. |

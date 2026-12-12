@@ -8,6 +8,7 @@ A personal practice site for GATE CSE previous-year questions, plus the scraper 
 - **Practice:** pick subjects, topics, years, question types (MCQ/MSQ/NAT) and marks; check answers one by one (instant feedback) or see the score and solutions at the end. Optional timer, bookmarks, "redo wrong ones".
 - **Mock tests:** any full paper in a GATE-style exam console: 180-minute timer, General Aptitude + CS sections, palette with GATE status colours, Save & Next / Mark for Review, on-screen keypad for NAT, scientific calculator, negative marking.
 - **Related theory:** a study note for every topic (definitions, formulas, method, traps, a worked example) under each question: open below the solution after you answer, collapsed (and answer-free) before. Also in results review and on the Syllabus page.
+- **Focus timer:** a Pomodoro timer with a day planner and focus sounds (all generated in code, offline), similar in features to pomofocus.io but written from scratch. Pauses and goes silent automatically in mock tests.
 - **Results:** score with GATE marking, per-subject and per-topic breakdown, full review with solutions, a GATE Overflow link and a YouTube search link for every question.
 - Progress is stored in the browser (localStorage). Use *Progress → Export* to move it between devices.
 
