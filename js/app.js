@@ -165,6 +165,8 @@ function viewBuilder() {
   app.innerHTML = `<div class="wrap">
     <h1>Practice</h1>
     <p class="sub">Choose what to practise. Leave subjects unticked to include everything.</p>
+    ${(() => { const ss = store.get("session.practice"); if (!ss || ss.finished) return ""; const n = Object.values(ss.responses).filter((r) => r.checked || isAnswered(DB.byId.get(r.qid) || {}, r.ans)).length;
+      return `<div class="card row" style="margin-bottom:16px"><div><b>Unfinished practice:</b> ${esc(ss.title)} <span class="muted">· ${n}/${ss.qids.length} done</span></div><div class="spacer"></div><a class="btn btn-primary btn-sm" href="#/session">Resume</a></div>`; })()}
     <div class="builder">
       <div class="card">
         <div class="row" style="margin-bottom:8px">
@@ -307,7 +309,7 @@ function startPractice({ qids, title, mode, timeLimit }) {
 function viewSession() {
   const s = store.get("session.practice");
   if (!s || s.finished) { location.hash = "#/practice"; return; }
-  const save = () => store.set("session.practice", s);
+  const save = () => { if (!s.finished) store.set("session.practice", s); }; // never overwrite after Finish
   const qOf = (i) => DB.byId.get(s.qids[i]);
   const R = (id) => (s.responses[id] ||= { qid: id, ans: null, checked: false, time: 0, flag: false });
   let tick = Date.now();
@@ -441,7 +443,7 @@ function viewSession() {
       $("#natIn")?.addEventListener("input", (e) => {
         e.target.value = e.target.value.replace(/[^0-9.\-]/g, "");
         draft = e.target.value;
-        if (s.mode === "end") { r.ans = draft; save(); renderPalette(); }
+        r.ans = draft.trim() === "" ? null : draft; save(); renderPalette();
       });
     }
     $("#aiExplain")?.addEventListener("click", () => openTutor(q, r.ans, { revealed: true, action: "explain" }));
@@ -449,7 +451,7 @@ function viewSession() {
     $("#aiHint")?.addEventListener("click", () => openTutor(q, undefined, { revealed: false, action: "hint" }));
     $("#bmBtn").onclick = () => { const on = toggleBookmark(q.id); $("#bmBtn").classList.toggle("on", on); $("#bmBtn").textContent = on ? "★" : "☆"; };
     $("#prevBtn").onclick = () => go(s.idx - 1);
-    $("#nextBtn").onclick = () => (s.idx === s.qids.length - 1 ? finish() : go(s.idx + 1));
+    $("#nextBtn").onclick = next;
     $("#flagBtn").onclick = () => { r.flag = !r.flag; save(); render(); };
     $("#checkBtn") && ($("#checkBtn").onclick = submit);
     $("#skipBtn") && ($("#skipBtn").onclick = () => { r.ans = null; r.checked = true; recordQStat(q.id, "skip"); save(); render(); });
@@ -463,12 +465,23 @@ function viewSession() {
       draft = draft || [];
       draft = draft.includes(i) ? draft.filter((x) => x !== i) : [...draft, i].sort();
     } else draft = draft === i ? null : i;
-    if (s.mode === "end") { r.ans = q.type === "MSQ" && !draft.length ? null : draft; save(); }
+    r.ans = q.type === "MSQ" && !draft.length ? null : draft; save(); // saved now, graded at Submit or Finish
     $$("[data-opt]").forEach((li) => {
       const k = +li.dataset.opt;
       li.classList.toggle("sel", q.type === "MSQ" ? draft.includes(k) : draft === k);
     });
     renderPalette();
+  }
+
+  // Next / → : in instant mode an answer you picked but didn't Submit is submitted (graded) first
+  function next() {
+    const q = qOf(s.idx), r = R(q.id);
+    if (s.mode === "instant" && !r.checked && isAnswered(q, r.ans)) {
+      r.checked = true;
+      recordQStat(q.id, verdict(q, r.ans));
+      save();
+    }
+    if (s.idx === s.qids.length - 1) finish(); else go(s.idx + 1);
   }
 
   function submit() {
@@ -483,26 +496,51 @@ function viewSession() {
   }
 
   function finish(timeUp = false) {
-    const pending = s.qids.filter((id) => { const r = s.responses[id]; return !(r && (r.checked || isAnswered(DB.byId.get(id), r.ans))); }).length;
-    const doIt = () => {
+    const touched = (id) => { const r = s.responses[id]; return !!(r && (r.checked || isAnswered(DB.byId.get(id), r.ans))); };
+    const done = s.qids.filter(touched);
+    const rest = s.qids.filter((id) => !touched(id));
+    const doIt = ({ keepRest = false } = {}) => {
       clearInterval(timer);
       accrue();
-      for (const id of s.qids) {
-        const q = DB.byId.get(id);
+      const qids = keepRest ? done : s.qids;
+      for (const id of done) {
         const r = s.responses[id];
-        if (s.mode === "end" || !r?.checked) recordQStat(id, verdict(q, r?.ans));
+        if (s.mode === "end" || !r.checked) recordQStat(id, verdict(DB.byId.get(id), r.ans)); // submitted ones were recorded at Submit
       }
       s.finished = true;
-      const res = { id: s.id, kind: "practice", title: s.title, mode: s.mode, qids: s.qids, responses: Object.fromEntries(Object.entries(s.responses).map(([k, v]) => [k, { ans: v.ans, time: Math.round(v.time) }])), startedAt: s.startedAt, endedAt: Date.now(), elapsed: Math.round(s.elapsed) };
-      res.summary = (({ score, max, c, w, s: sk, n }) => ({ score, max, c, w, s: sk, n }))(computeSummary(DB, s.qids, res.responses));
+      const res = { id: s.id, kind: "practice", title: s.title + (keepRest ? ` (${done.length} of ${s.qids.length})` : ""), mode: s.mode, qids,
+        responses: Object.fromEntries(Object.entries(s.responses).filter(([k]) => qids.includes(k)).map(([k, v]) => [k, { ans: v.ans, time: Math.round(v.time) }])),
+        startedAt: s.startedAt, endedAt: Date.now(), elapsed: Math.round(s.elapsed) };
+      res.summary = (({ score, max, c, w, s: sk, n }) => ({ score, max, c, w, s: sk, n }))(computeSummary(DB, qids, res.responses));
       saveResult(res);
-      store.del("session.practice");
+      if (keepRest && rest.length) {
+        const baseTitle = s.title.replace(/^Rest of: /, "");
+        store.set("session.practice", { id: uid(), kind: "practice", title: "Rest of: " + baseTitle, mode: s.mode, qids: rest, idx: 0, responses: {},
+          startedAt: Date.now(), timeLimit: 0, elapsed: 0, finished: false });
+        setTimeout(() => toast(`The other ${rest.length} questions are saved. Resume them from Home or Practice.`), 400);
+      } else store.del("session.practice");
       location.hash = "#/result/" + s.id;
     };
     if (timeUp) { toast("Time's up!"); return doIt(); }
-    modal(`<h3>Finish this session?</h3><p class="muted">${pending ? `${pending} question${pending > 1 ? "s are" : " is"} still unanswered and will count as skipped.` : "All questions answered."}</p>
-      <div class="row" style="justify-content:flex-end"><button class="btn" data-close>Keep going</button><button class="btn btn-primary" id="finGo">Finish</button></div>`,
-      { onOpen: (bg, close) => ($("#finGo", bg).onclick = () => { close(); doIt(); }) });
+    if (!rest.length) {
+      modal(`<h3>Finish this session?</h3><p class="muted">All ${s.qids.length} questions answered.</p>
+        <div class="row" style="justify-content:flex-end"><button class="btn" data-close>Keep going</button><button class="btn btn-primary" id="finAll">Finish</button></div>`,
+        { onOpen: (bg, close) => ($("#finAll", bg).onclick = () => { close(); doIt(); }) });
+      return;
+    }
+    modal(`<h3>Finish now?</h3>
+      <p class="muted">You've answered <b>${done.length}</b> of ${s.qids.length}. ${rest.length} still to do.</p>
+      <div class="fin-opts">
+        ${done.length ? `<button class="btn btn-primary" id="finKeep">See results for these ${done.length}, keep the other ${rest.length} for later</button>` : ""}
+        <button class="btn" id="finPause">Pause here, I'll continue this session later</button>
+        <button class="btn btn-ghost" id="finAll">Finish everything (the ${rest.length} unanswered count as skipped)</button>
+        <button class="btn btn-ghost" data-close>Keep going</button>
+      </div>`,
+      { onOpen: (bg, close) => {
+        $("#finKeep", bg)?.addEventListener("click", () => { close(); doIt({ keepRest: true }); });
+        $("#finPause", bg).onclick = () => { close(); accrue(); save(); toast("Saved. Resume it from Home or Practice."); location.hash = "#/"; };
+        $("#finAll", bg).onclick = () => { close(); doIt(); };
+      } });
   }
   $("#finishBtn").onclick = () => finish();
 
@@ -512,7 +550,7 @@ function viewSession() {
     const q = qOf(s.idx);
     if (!typing && /^[a-dA-D]$/.test(e.key) && q.type !== "NAT") { const r = s.responses[q.id]; if (!(s.mode === "instant" && r?.checked)) pick("abcd".indexOf(e.key.toLowerCase())); }
     else if (e.key === "Enter") { e.preventDefault(); const r = s.responses[q.id]; if (s.mode === "instant" && !r?.checked) submit(); else $("#nextBtn").click(); }
-    else if (!typing && e.key === "ArrowRight") go(s.idx + 1);
+    else if (!typing && e.key === "ArrowRight") next();
     else if (!typing && e.key === "ArrowLeft") go(s.idx - 1);
     else if (!typing && (e.key === "f" || e.key === "F")) $("#flagBtn").click();
   };
